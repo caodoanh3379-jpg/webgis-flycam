@@ -22,21 +22,23 @@
   (vl-file-directory-p path))
 
 ;; Tai script PowerShell moi nhat tu web; loi mang thi dung ban kem theo file .lsp
+;; Tai script PowerShell moi nhat tu web; loi mang thi dung ban kem theo file .lsp
 (defun fc:get-ps (dst / http st ok)
-  (setq ok
-    (not (vl-catch-all-error-p
-      (vl-catch-all-apply
-        '(lambda ()
-           (setq http (vlax-create-object "MSXML2.ServerXMLHTTP.6.0"))
-           (vlax-invoke-method http 'open "GET" (strcat *FC-PS-URL* "?t=" (rtos (getvar "CDATE") 2 6)) :vlax-false)
-           (vlax-invoke-method http 'send)
-           (if (/= (vlax-get-property http 'status) 200) (exit))
+  (setq ok nil)
+  (vl-catch-all-apply
+    '(lambda ()
+       (setq http (vlax-create-object "MSXML2.ServerXMLHTTP.6.0"))
+       (vlax-invoke-method http 'open "GET" (strcat *FC-PS-URL* "?t=" (rtos (getvar "CDATE") 2 6)) :vlax-false)
+       (vlax-invoke-method http 'send)
+       (if (= (vlax-get-property http 'status) 200)
+         (progn
            (setq st (vlax-create-object "ADODB.Stream"))
            (vlax-put-property st 'Type 1)
            (vlax-invoke-method st 'Open)
            (vlax-invoke-method st 'Write (vlax-get-property http 'responseBody))
            (vlax-invoke-method st 'SaveToFile dst 2)
-           (vlax-invoke-method st 'Close))))))
+           (vlax-invoke-method st 'Close)
+           (setq ok t)))))
   (if http (vlax-release-object http))
   (if st (vlax-release-object st))
   (cond ((and ok (findfile dst)) dst)

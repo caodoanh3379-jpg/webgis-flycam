@@ -12,18 +12,18 @@ $RES = Join-Path $OutDir '_ketqua.txt'
 
 # ---------------- VN-2000 <-> WGS84 (giống hệt proj4 trên web) ----------------
 $PI = [Math]::PI
-$a = 6378137.0; $f = 1 / 298.257223563; $e2 = $f * (2 - $f); $ep2 = $e2 / (1 - $e2)
+$a = 6378137.0; $f = 1 / 298.257223563; $es2 = $f * (2 - $f); $eps2 = $es2 / (1 - $es2)
 $k0 = 0.9999; $L0 = 105.75 * $PI / 180; $FE = 500000.0
 $HP = @(-191.90441429, -39.30318279, -111.45032835, -0.00928836, 0.01975479, -0.00427372, 0.252906278)
 $AS = $PI / 180 / 3600
 
 function G2E([double]$lat, [double]$lon) {
-  $s = [Math]::Sin($lat); $N = $a / [Math]::Sqrt(1 - $e2 * $s * $s)
-  return @(($N * [Math]::Cos($lat) * [Math]::Cos($lon)), ($N * [Math]::Cos($lat) * [Math]::Sin($lon)), ($N * (1 - $e2) * $s))
+  $s = [Math]::Sin($lat); $N = $a / [Math]::Sqrt(1 - $es2 * $s * $s)
+  return @(($N * [Math]::Cos($lat) * [Math]::Cos($lon)), ($N * [Math]::Cos($lat) * [Math]::Sin($lon)), ($N * (1 - $es2) * $s))
 }
 function E2G([double]$X, [double]$Y, [double]$Zc) {
-  $lon = [Math]::Atan2($Y, $X); $p = [Math]::Sqrt($X * $X + $Y * $Y); $lat = [Math]::Atan2($Zc, $p * (1 - $e2))
-  for ($i = 0; $i -lt 6; $i++) { $s = [Math]::Sin($lat); $N = $a / [Math]::Sqrt(1 - $e2 * $s * $s); $lat = [Math]::Atan2($Zc + $e2 * $N * $s, $p) }
+  $lon = [Math]::Atan2($Y, $X); $p = [Math]::Sqrt($X * $X + $Y * $Y); $lat = [Math]::Atan2($Zc, $p * (1 - $es2))
+  for ($i = 0; $i -lt 6; $i++) { $s = [Math]::Sin($lat); $N = $a / [Math]::Sqrt(1 - $es2 * $s * $s); $lat = [Math]::Atan2($Zc + $es2 * $N * $s, $p) }
   return @($lat, $lon)
 }
 function Helm([double]$X, [double]$Y, [double]$Zc, [double]$sg) {
@@ -32,28 +32,28 @@ function Helm([double]$X, [double]$Y, [double]$Zc, [double]$sg) {
   return @(($dx + $s * ($X - $rz * $Y + $ry * $Zc)), ($dy + $s * ($rz * $X + $Y - $rx * $Zc)), ($dz + $s * (-$ry * $X + $rx * $Y + $Zc)))
 }
 function MArc([double]$lat) {
-  $e4 = $e2 * $e2; $e6 = $e4 * $e2
-  return $a * ((1 - $e2 / 4 - 3 * $e4 / 64 - 5 * $e6 / 256) * $lat - (3 * $e2 / 8 + 3 * $e4 / 32 + 45 * $e6 / 1024) * [Math]::Sin(2 * $lat) + (15 * $e4 / 256 + 45 * $e6 / 1024) * [Math]::Sin(4 * $lat) - (35 * $e6 / 3072) * [Math]::Sin(6 * $lat))
+  $e4 = $es2 * $es2; $e6 = $e4 * $es2
+  return $a * ((1 - $es2 / 4 - 3 * $e4 / 64 - 5 * $e6 / 256) * $lat - (3 * $es2 / 8 + 3 * $e4 / 32 + 45 * $e6 / 1024) * [Math]::Sin(2 * $lat) + (15 * $e4 / 256 + 45 * $e6 / 1024) * [Math]::Sin(4 * $lat) - (35 * $e6 / 3072) * [Math]::Sin(6 * $lat))
 }
 function TMF([double]$lat, [double]$lon) {
   $sn = [Math]::Sin($lat); $cs = [Math]::Cos($lat); $tn = [Math]::Tan($lat)
-  $nu = $a / [Math]::Sqrt(1 - $e2 * $sn * $sn); $tt = $tn * $tn; $cc = $ep2 * $cs * $cs; $q = ($lon - $L0) * $cs
+  $nu = $a / [Math]::Sqrt(1 - $es2 * $sn * $sn); $tt = $tn * $tn; $cc = $eps2 * $cs * $cs; $q = ($lon - $L0) * $cs
   $q2 = $q * $q; $q3 = $q2 * $q; $q4 = $q3 * $q; $q5 = $q4 * $q; $q6 = $q5 * $q
-  $east = $FE + $k0 * $nu * ($q + (1 - $tt + $cc) * $q3 / 6 + (5 - 18 * $tt + $tt * $tt + 72 * $cc - 58 * $ep2) * $q5 / 120)
-  $north = $k0 * ((MArc $lat) + $nu * $tn * ($q2 / 2 + (5 - $tt + 9 * $cc + 4 * $cc * $cc) * $q4 / 24 + (61 - 58 * $tt + $tt * $tt + 600 * $cc - 330 * $ep2) * $q6 / 720))
+  $east = $FE + $k0 * $nu * ($q + (1 - $tt + $cc) * $q3 / 6 + (5 - 18 * $tt + $tt * $tt + 72 * $cc - 58 * $eps2) * $q5 / 120)
+  $north = $k0 * ((MArc $lat) + $nu * $tn * ($q2 / 2 + (5 - $tt + 9 * $cc + 4 * $cc * $cc) * $q4 / 24 + (61 - 58 * $tt + $tt * $tt + 600 * $cc - 330 * $eps2) * $q6 / 720))
   return @($east, $north)
 }
 function TMI([double]$east, [double]$north) {
-  $e4 = $e2 * $e2; $e6 = $e4 * $e2
-  $mu = ($north / $k0) / ($a * (1 - $e2 / 4 - 3 * $e4 / 64 - 5 * $e6 / 256))
-  $ee = (1 - [Math]::Sqrt(1 - $e2)) / (1 + [Math]::Sqrt(1 - $e2))
+  $e4 = $es2 * $es2; $e6 = $e4 * $es2
+  $mu = ($north / $k0) / ($a * (1 - $es2 / 4 - 3 * $e4 / 64 - 5 * $e6 / 256))
+  $ee = (1 - [Math]::Sqrt(1 - $es2)) / (1 + [Math]::Sqrt(1 - $es2))
   $ph = $mu + (3 * $ee / 2 - 27 * [Math]::Pow($ee, 3) / 32) * [Math]::Sin(2 * $mu) + (21 * $ee * $ee / 16 - 55 * [Math]::Pow($ee, 4) / 32) * [Math]::Sin(4 * $mu) + (151 * [Math]::Pow($ee, 3) / 96) * [Math]::Sin(6 * $mu) + (1097 * [Math]::Pow($ee, 4) / 512) * [Math]::Sin(8 * $mu)
   $sn = [Math]::Sin($ph); $tn = [Math]::Tan($ph)
-  $n1 = $a / [Math]::Sqrt(1 - $e2 * $sn * $sn); $t1 = $tn * $tn; $c1 = $ep2 * [Math]::Cos($ph) * [Math]::Cos($ph)
-  $r1 = $a * (1 - $e2) / [Math]::Pow(1 - $e2 * $sn * $sn, 1.5); $dd = ($east - $FE) / ($n1 * $k0)
+  $n1 = $a / [Math]::Sqrt(1 - $es2 * $sn * $sn); $t1 = $tn * $tn; $c1 = $eps2 * [Math]::Cos($ph) * [Math]::Cos($ph)
+  $r1 = $a * (1 - $es2) / [Math]::Pow(1 - $es2 * $sn * $sn, 1.5); $dd = ($east - $FE) / ($n1 * $k0)
   $d2 = $dd * $dd; $d3 = $d2 * $dd; $d4 = $d3 * $dd; $d5 = $d4 * $dd; $d6 = $d5 * $dd
-  $lat = $ph - ($n1 * $tn / $r1) * ($d2 / 2 - (5 + 3 * $t1 + 10 * $c1 - 4 * $c1 * $c1 - 9 * $ep2) * $d4 / 24 + (61 + 90 * $t1 + 298 * $c1 + 45 * $t1 * $t1 - 252 * $ep2 - 3 * $c1 * $c1) * $d6 / 720)
-  $lon = $L0 + ($dd - (1 + 2 * $t1 + $c1) * $d3 / 6 + (5 - 2 * $c1 + 28 * $t1 - 3 * $c1 * $c1 + 8 * $ep2 + 24 * $t1 * $t1) * $d5 / 120) / [Math]::Cos($ph)
+  $lat = $ph - ($n1 * $tn / $r1) * ($d2 / 2 - (5 + 3 * $t1 + 10 * $c1 - 4 * $c1 * $c1 - 9 * $eps2) * $d4 / 24 + (61 + 90 * $t1 + 298 * $c1 + 45 * $t1 * $t1 - 252 * $eps2 - 3 * $c1 * $c1) * $d6 / 720)
+  $lon = $L0 + ($dd - (1 + 2 * $t1 + $c1) * $d3 / 6 + (5 - 2 * $c1 + 28 * $t1 - 3 * $c1 * $c1 + 8 * $eps2 + 24 * $t1 * $t1) * $d5 / 120) / [Math]::Cos($ph)
   return @($lat, $lon)
 }
 function VN2WGS([double]$E, [double]$Nn) {   # -> lon, lat (độ)
