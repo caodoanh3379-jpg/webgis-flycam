@@ -21,29 +21,13 @@
   (foreach p (cdr parts) (setq cur (strcat cur "\\" p)) (if (not (vl-file-directory-p cur)) (vl-mkdir cur)))
   (vl-file-directory-p path))
 
-;; Tai script PowerShell moi nhat tu web; loi mang thi dung ban kem theo file .lsp
-;; Tai script PowerShell moi nhat tu web; loi mang thi dung ban kem theo file .lsp
-(defun fc:get-ps (dst / http st ok)
-  (setq ok nil)
-  (vl-catch-all-apply
-    '(lambda ()
-       (setq http (vlax-create-object "MSXML2.ServerXMLHTTP.6.0"))
-       (vlax-invoke-method http 'open "GET" (strcat *FC-PS-URL* "?t=" (rtos (getvar "CDATE") 2 6)) :vlax-false)
-       (vlax-invoke-method http 'send)
-       (if (= (vlax-get-property http 'status) 200)
-         (progn
-           (setq st (vlax-create-object "ADODB.Stream"))
-           (vlax-put-property st 'Type 1)
-           (vlax-invoke-method st 'Open)
-           (vlax-invoke-method st 'Write (vlax-get-property http 'responseBody))
-           (vlax-invoke-method st 'SaveToFile dst 2)
-           (vlax-invoke-method st 'Close)
-           (setq ok t)))))
-  (if http (vlax-release-object http))
-  (if st (vlax-release-object st))
-  (cond ((and ok (findfile dst)) dst)
-        ((and *FC-LSP-DIR* (findfile (strcat *FC-LSP-DIR* "\\flycam_vn2000.ps1"))) (strcat *FC-LSP-DIR* "\\flycam_vn2000.ps1"))
-        (t nil)))
+;; Tim ban script du phong tren may (khi mat mang)
+(defun fc:local-ps ( / c)
+  (vl-some '(lambda (c) (if (and c (findfile c)) c))
+    (list (if *FC-LSP-DIR* (strcat *FC-LSP-DIR* "\\flycam_vn2000.ps1"))
+          (strcat (getenv "USERPROFILE") "\\Downloads\\FLYCAM\\flycam_vn2000.ps1")
+          (strcat (getvar "DWGPREFIX") "flycam_vn2000.ps1")
+          (findfile "flycam_vn2000.ps1"))))
 
 ;; Cat da giac (Sutherland-Hodgman) theo khung chu nhat xmin ymin xmax ymax
 (defun fc:clip-edge (pts inside isect / out prev cur)
@@ -104,19 +88,24 @@
      (setq res (strcat dir "\\_ketqua.txt"))
      (if (findfile res) (vl-file-delete res))
      (princ "\nDang tai anh flycam (cua so PowerShell se tu dong khi xong)...")
-     (setq ps (fc:get-ps (strcat (getenv "TEMP") "\\flycam_vn2000.ps1")))
-     (if (not ps)
-       (princ "\nKhong tai duoc script (kiem tra Internet) va khong thay file flycam_vn2000.ps1 canh file .lsp.")
+     (setq ps (strcat (getenv "TEMP") "\\flycam_vn2000.ps1"))
+     (if (findfile ps) (vl-file-delete ps))
+     (progn
        (progn
-         (setq cmd (strcat "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"" ps "\""
-                           " -E1 " (rtos (car p1) 2 3) " -N1 " (rtos (cadr p1) 2 3)
+         ;; PowerShell tu tai script moi nhat tu web (TLS 1.2), loi mang thi dung ban du phong tren may
+         (setq cmd (strcat "powershell.exe -NoProfile -ExecutionPolicy Bypass -Command \""
+                           "[Net.ServicePointManager]::SecurityProtocol=3072; $f='" ps "'; "
+                           "try { (New-Object Net.WebClient).DownloadFile('" *FC-PS-URL* "?t=' + [DateTime]::Now.Ticks, $f) } catch { Write-Host ('Khong tai duoc script: ' + $_.Exception.Message) }; "
+                           "if (-not (Test-Path $f)) { $f='" (vl-string-translate "'" "_" (if (fc:local-ps) (fc:local-ps) "")) "' }; "
+                           "if (-not $f -or -not (Test-Path $f)) { Set-Content -Path '" res "' -Value 'LOI;Khong tai duoc script FL (kiem tra Internet) va khong co file flycam_vn2000.ps1 du phong.'; Start-Sleep 5; exit }; "
+                           "& $f -E1 " (rtos (car p1) 2 3) " -N1 " (rtos (cadr p1) 2 3)
                            " -E2 " (rtos (car p2) 2 3) " -N2 " (rtos (cadr p2) 2 3)
-                           " -OutDir \"" dir "\""))
+                           " -OutDir '" dir "'\""))
          (setq sh (vlax-create-object "WScript.Shell"))
          (vlax-invoke-method sh 'Run cmd 1 :vlax-true)
          (vlax-release-object sh)
          (if (not (findfile res))
-           (progn (fc:clean-tmp dir) (princ "\nDa HUY: khong chen anh nao vao ban ve."))
+           (progn (fc:clean-tmp dir) (princ "\nDa HUY: khong chen anh nao vao ban ve.") (alert "FL: Da huy - khong chen anh nao vao ban ve."))
            (progn
              (setq f (open res "r") n 0)
              (setq doc (vla-get-ActiveDocument (vlax-get-acad-object))
@@ -129,7 +118,7 @@
              (while (setq line (read-line f))
                (setq parts (fc:split line ";"))
                (cond
-                 ((= (car parts) "LOI") (princ (strcat "\nLOI: " (cadr parts))))
+                 ((= (car parts) "LOI") (princ (strcat "\nLOI: " (cadr parts))) (alert (strcat "FL - LOI:\n" (cadr parts))))
                  ((= (length parts) 6)
                   (setq err (vl-catch-all-apply
                     '(lambda ()
