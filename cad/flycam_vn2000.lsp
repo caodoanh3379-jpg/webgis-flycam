@@ -1,6 +1,6 @@
 ;;; ==========================================================================
 ;;;  FLYCAM VN-2000  -  Chen anh flycam Phuong Binh Tan vao AutoCAD dung toa do
-;;;  Lenh: FLYCAM   (quet 2 goc vung can lay anh, ban ve dang o he VN-2000, don vi met)
+;;;  Lenh: FL   (quet 2 goc vung can lay anh, ban ve dang o he VN-2000, don vi met)
 ;;;  He toa do: VN-2000, KTT 105d45', mui 3 do  (X ban ve = Dong/Y, Y ban ve = Bac/X)
 ;;;  Can: Windows 10/11 + Internet. Anh lay tu ban do flycam moi nhat tren web (zoom 20).
 ;;; ==========================================================================
@@ -53,8 +53,8 @@
            (vl-catch-all-apply 'fc:rmdir (list tmp)))))
 (defun fc:rmdir (d / fso) (setq fso (vlax-create-object "Scripting.FileSystemObject")) (vlax-invoke-method fso 'DeleteFolder d :vlax-true) (vlax-release-object fso))
 
-(defun c:FLYCAM ( / p1 p2 dir ps res cmd sh f line parts doc ms obj n lay ss err old)
-  (setq p1 (getpoint "\nFLYCAM - Chon goc thu nhat vung lay anh (toa do VN-2000): "))
+(defun c:FL ( / p1 p2 dir ps res cmd sh f line parts doc ms obj n lay ss err old)
+  (setq p1 (getpoint "\nFL - Chon goc thu nhat vung lay anh (toa do VN-2000): "))
   (if p1 (setq p2 (getcorner p1 "\nChon goc doi dien: ")))
   (if p1 (setq p1 (trans p1 1 0)))
   (if p2 (setq p2 (trans p2 1 0)))
@@ -121,8 +121,8 @@
              (vla-EndUndoMark doc)))))))
   (princ))
 
-;; Xoa toan bo anh flycam da chen (lop FLYCAM_VN2000) va go bo tham chieu anh
-(defun c:FLYCAMXOA ( / ss i n doc d)
+;; FLXOA: xoa toan bo anh flycam da chen (lop FLYCAM_VN2000) va go bo tham chieu anh
+(defun c:FLXOA ( / ss i n doc d)
   (setq ss (ssget "_X" '((0 . "IMAGE") (8 . "FLYCAM_VN2000"))) n 0)
   (if (not ss) (princ "\nKhong co anh flycam nao trong ban ve.")
     (progn
@@ -134,5 +134,5 @@
       (vla-EndUndoMark doc)
       (princ (strcat "\nDa xoa " (itoa n) " anh flycam khoi ban ve.")))))
 
-(princ "\nDa nap FLYCAM VN-2000. Lenh: FLYCAM (lay anh) | FLYCAMXOA (xoa toan bo anh flycam). U = hoan tac ca lan chen.")
+(princ "\nDa nap FLYCAM VN-2000. Lenh: FL (lay anh) | FLXOA (xoa toan bo anh flycam). U = hoan tac ca lan chen.")
 (princ)

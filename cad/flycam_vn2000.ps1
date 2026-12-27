@@ -2,8 +2,10 @@
 # Được gọi từ lệnh FLYCAM (flycam_vn2000.lsp). Chạy được trên mọi máy Windows 10/11 (PowerShell 5.1 có sẵn).
 param([double]$E1, [double]$N1, [double]$E2, [double]$N2, [string]$OutDir, [int]$Z = 20)
 $ErrorActionPreference = 'Stop'
-try { $Host.UI.RawUI.WindowTitle = 'FLYCAM VN-2000 - dang tai anh' } catch {}
+try { $Host.UI.RawUI.WindowTitle = 'FL - Flycam VN-2000 - dang tai anh' } catch {}
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+[Net.ServicePointManager]::DefaultConnectionLimit = 64   # mặc định Windows chỉ 2 kết nối/máy chủ -> tải song song 48 ô
+[Net.ServicePointManager]::Expect100Continue = $false
 Add-Type -AssemblyName System.Drawing
 $IC  = [Globalization.CultureInfo]::InvariantCulture
 $URL = 'https://caodoanh3379-jpg.github.io/webgis-flycam/cadtiles/{0}/{1}/{2}.jpg'
@@ -74,8 +76,9 @@ function F([double]$v) { return $v.ToString('0.0000', $IC) }
 # ---------------- tải ô ảnh (song song, có bộ nhớ đệm 7 ngày) ----------------
 function Get-Tiles($list) {
   $fail = 0
-  for ($i = 0; $i -lt $list.Count; $i += 16) {
-    $j = [Math]::Min($i + 15, $list.Count - 1); $part = @($list[$i..$j]); $tasks = @(); $wcs = @()
+  $B = 48
+  for ($i = 0; $i -lt $list.Count; $i += $B) {
+    $j = [Math]::Min($i + $B - 1, $list.Count - 1); $part = @($list[$i..$j]); $tasks = @(); $wcs = @()
     foreach ($t in $part) {
       [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($t.p)) | Out-Null
       $wc = New-Object Net.WebClient; $wcs += $wc; $tasks += $wc.DownloadFileTaskAsync($t.u, $t.p + '.part')
