@@ -1,12 +1,33 @@
 ﻿# Flycam Phường Bình Tân -> ảnh chèn AutoCAD đúng tọa độ VN-2000 (KTT 105°45', múi 3°)
 # Được gọi từ lệnh FLYCAM (flycam_vn2000.lsp). Chạy được trên mọi máy Windows 10/11 (PowerShell 5.1 có sẵn).
-param([double]$E1, [double]$N1, [double]$E2, [double]$N2, [string]$OutDir, [int]$Z = 20)
+param([double]$E1, [double]$N1, [double]$E2, [double]$N2, [string]$OutDir, [int]$Z = 20, [int]$U = 2)
 $ErrorActionPreference = 'Stop'
 try { $Host.UI.RawUI.WindowTitle = 'FL - Flycam VN-2000 - dang tai anh' } catch {}
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 [Net.ServicePointManager]::DefaultConnectionLimit = 200   # mặc định Windows chỉ 2 kết nối/máy chủ -> tải song song 200 ô
 [Net.ServicePointManager]::Expect100Continue = $false
 Add-Type -AssemblyName System.Drawing
+# Làm sắc nét (unsharp mask) nhanh bằng C#: giúp ảnh phóng to trong CAD rõ cạnh nhà, mép đường
+Add-Type -ReferencedAssemblies ([System.Drawing.Bitmap].Assembly.Location) -TypeDefinition @"
+using System; using System.Drawing; using System.Drawing.Imaging; using System.Runtime.InteropServices;
+public static class FcSharp {
+  public static void Unsharp(Bitmap b, double amt, int passes) {
+    Rectangle r = new Rectangle(0, 0, b.Width, b.Height);
+    BitmapData d = b.LockBits(r, ImageLockMode.ReadWrite, PixelFormat.Format24bppRgb);
+    int st = d.Stride, w = b.Width, h = b.Height, n = st * h;
+    byte[] s = new byte[n]; Marshal.Copy(d.Scan0, s, 0, n);
+    byte[] bl = (byte[])s.Clone(), t = new byte[n];
+    for (int p = 0; p < passes; p++) {
+      for (int y = 0; y < h; y++) { int row = y * st; for (int x = 0; x < w; x++) { int i = row + x * 3, l = x > 0 ? i - 3 : i, q = x < w - 1 ? i + 3 : i;
+        for (int c = 0; c < 3; c++) t[i + c] = (byte)((bl[l + c] + 2 * bl[i + c] + bl[q + c] + 2) >> 2); } }
+      for (int y = 0; y < h; y++) { int row = y * st; for (int x = 0; x < w; x++) { int i = row + x * 3, u = y > 0 ? i - st : i, dn = y < h - 1 ? i + st : i;
+        for (int c = 0; c < 3; c++) bl[i + c] = (byte)((t[u + c] + 2 * t[i + c] + t[dn + c] + 2) >> 2); } }
+    }
+    for (int y = 0; y < h; y++) { int row = y * st; for (int x = 0; x < w * 3; x++) { int i = row + x; double v = s[i] + amt * (s[i] - bl[i]); s[i] = (byte)(v < 0 ? 0 : (v > 255 ? 255 : v)); } }
+    Marshal.Copy(s, 0, d.Scan0, n); b.UnlockBits(d);
+  }
+}
+"@
 $IC  = [Globalization.CultureInfo]::InvariantCulture
 $URL = 'https://caodoanh3379-jpg.github.io/webgis-flycam/cadtiles/{0}/{1}/{2}.jpg'
 $CACHE = Join-Path $env:LOCALAPPDATA 'FlycamBT\cache'
@@ -120,7 +141,7 @@ try {
   $px0 = [Math]::Floor(($xs | Measure-Object -Minimum).Minimum); $px1 = [Math]::Ceiling(($xs | Measure-Object -Maximum).Maximum)
   $py0 = [Math]::Floor(($ys | Measure-Object -Minimum).Minimum); $py1 = [Math]::Ceiling(($ys | Measure-Object -Maximum).Maximum)
   if (($px1 - $px0) * ($py1 - $py0) -gt 600e6) { throw 'Vung chon qua lon (> ~3 km x 3 km). Hay chon nho hon.' }
-  $CH = 4096; $out = @(); $idx = 0
+  $CH = [int](4096 / [Math]::Max(1, $U)); $out = @(); $idx = 0
   $stamp = (Get-Date).ToString('yyyyMMdd_HHmmss')
   for ($cy = $py0; $cy -lt $py1; $cy += $CH) {
     for ($cx = $px0; $cx -lt $px1; $cx += $CH) {
@@ -152,21 +173,21 @@ try {
       $wid = [Math]::Sqrt([Math]::Pow($LR[0] - $LL[0], 2) + [Math]::Pow($LR[1] - $LL[1], 2))
       $hei = [Math]::Sqrt([Math]::Pow($UL[0] - $LL[0], 2) + [Math]::Pow($UL[1] - $LL[1], 2))
       $rot = [Math]::Atan2($LR[1] - $LL[1], $LR[0] - $LL[0])
-      # Web Mercator kéo giãn chiều Bắc-Nam ~0,65% so với mặt đất: nắn lại để điểm ảnh vuông đúng thực địa
-      $h2 = [int][Math]::Round($hei / ($wid / $w))
-      if ($h2 -ne $h) {
-        $b2 = New-Object System.Drawing.Bitmap($w, $h2, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
-        $g2 = [System.Drawing.Graphics]::FromImage($b2)
-        $g2.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
-        $g2.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
-        $ia = New-Object System.Drawing.Imaging.ImageAttributes; $ia.SetWrapMode([System.Drawing.Drawing2D.WrapMode]::TileFlipXY)
-        $g2.DrawImage($bmp, (New-Object System.Drawing.Rectangle(0, 0, $w, $h2)), 0, 0, $w, $h, [System.Drawing.GraphicsUnit]::Pixel, $ia)
-        $g2.Dispose(); $ia.Dispose(); $bmp.Dispose(); $bmp = $b2
-      }
+      # Web Mercator kéo giãn chiều Bắc-Nam ~0,65% so với mặt đất: nắn lại để điểm ảnh vuông đúng thực địa,
+      # đồng thời phóng ảnh lên $U lần (bicubic chất lượng cao) rồi làm sắc nét để zoom gần trong CAD đỡ mờ
+      $w2 = $w * $U; $h2 = [int][Math]::Round($hei / ($wid / $w) * $U)
+      $b2 = New-Object System.Drawing.Bitmap($w2, $h2, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
+      $g2 = [System.Drawing.Graphics]::FromImage($b2)
+      $g2.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+      $g2.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+      $ia = New-Object System.Drawing.Imaging.ImageAttributes; $ia.SetWrapMode([System.Drawing.Drawing2D.WrapMode]::TileFlipXY)
+      $g2.DrawImage($bmp, (New-Object System.Drawing.Rectangle(0, 0, $w2, $h2)), 0, 0, $w, $h, [System.Drawing.GraphicsUnit]::Pixel, $ia)
+      $g2.Dispose(); $ia.Dispose(); $bmp.Dispose(); $bmp = $b2
+      if ($U -gt 1) { try { [FcSharp]::Unsharp($bmp, 1.1, 2) } catch { Write-Host ('  (bo qua lam net: ' + $_.Exception.Message + ')') } }
       $name = "Flycam_VN2000_{0}_{1}.jpg" -f $stamp, $idx
       $enc = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' }
       $ep = New-Object System.Drawing.Imaging.EncoderParameters(1)
-      $ep.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter([System.Drawing.Imaging.Encoder]::Quality, [long]95)
+      $ep.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter([System.Drawing.Imaging.Encoder]::Quality, [long]92)
       $bmp.Save((Join-Path $TMP $name), $enc, $ep); $bmp.Dispose()
       $out += ($name + ';' + (F $LL[0]) + ';' + (F $LL[1]) + ';' + (F $wid) + ';' + (F $hei) + ';' + $rot.ToString('0.0000000000', $IC))
     }

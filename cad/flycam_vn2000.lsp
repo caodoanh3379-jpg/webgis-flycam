@@ -139,6 +139,7 @@
                (progn
                  (setq old (getvar "CMDECHO")) (setvar "CMDECHO" 0)
                  (command "_.DRAWORDER" ss "" "_B")
+                 (vl-catch-all-apply '(lambda () (command "_.IMAGEQUALITY" "_H")))
                  (setvar "CMDECHO" old)
                  (princ (strcat "\nDa chen " (itoa n) " anh flycam dung toa do VN-2000 vao lop " lay ". Anh luu tai: " dir))))
              (vla-EndUndoMark doc)))))))
