@@ -4,7 +4,7 @@ param([double]$E1, [double]$N1, [double]$E2, [double]$N2, [string]$OutDir, [int]
 $ErrorActionPreference = 'Stop'
 try { $Host.UI.RawUI.WindowTitle = 'FL - Flycam VN-2000 - dang tai anh' } catch {}
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-[Net.ServicePointManager]::DefaultConnectionLimit = 64   # mặc định Windows chỉ 2 kết nối/máy chủ -> tải song song 48 ô
+[Net.ServicePointManager]::DefaultConnectionLimit = 200   # mặc định Windows chỉ 2 kết nối/máy chủ -> tải song song 200 ô
 [Net.ServicePointManager]::Expect100Continue = $false
 Add-Type -AssemblyName System.Drawing
 $IC  = [Globalization.CultureInfo]::InvariantCulture
@@ -75,28 +75,34 @@ function F([double]$v) { return $v.ToString('0.0000', $IC) }
 
 # ---------------- tải ô ảnh (song song, có bộ nhớ đệm 7 ngày) ----------------
 function Get-Tiles($list) {
-  $fail = 0
-  $B = 48
+  $fail = 0; $B = 1000; $doneAll = 0
   for ($i = 0; $i -lt $list.Count; $i += $B) {
-    $j = [Math]::Min($i + $B - 1, $list.Count - 1); $part = @($list[$i..$j]); $tasks = @(); $wcs = @()
+    $j = [Math]::Min($i + $B - 1, $list.Count - 1); $part = @($list[$i..$j]); $tasks = New-Object 'System.Collections.Generic.List[System.Threading.Tasks.Task]'; $wcs = @()
     foreach ($t in $part) {
       [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($t.p)) | Out-Null
-      $wc = New-Object Net.WebClient; $wcs += $wc; $tasks += $wc.DownloadFileTaskAsync($t.u, $t.p + '.part')
+      $wc = New-Object Net.WebClient; $wcs += $wc; $tasks.Add($wc.DownloadFileTaskAsync($t.u, $t.p + '.part'))
     }
-    try { [Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]$tasks) } catch {}
+    $arr = $tasks.ToArray()
+    while ($true) {   # chờ, báo tiến độ mỗi 0,5 giây
+      $n = @($arr | Where-Object { $_.IsCompleted }).Count
+      Write-Host ("`r  da tai {0}/{1} o anh   " -f ($doneAll + $n), $list.Count) -NoNewline
+      if ($n -ge $arr.Count) { break }
+      Start-Sleep -Milliseconds 500
+    }
     for ($k = 0; $k -lt $part.Count; $k++) {
       $p = $part[$k].p
-      if ($tasks[$k].Status -eq 'RanToCompletion') { Move-Item -Force ($p + '.part') $p; if (Test-Path ($p + '.none')) { Remove-Item ($p + '.none') } }
+      if ($arr[$k].Status -eq 'RanToCompletion') { Move-Item -Force ($p + '.part') $p; if (Test-Path ($p + '.none')) { Remove-Item ($p + '.none') } }
       else {
         if (Test-Path ($p + '.part')) { Remove-Item ($p + '.part') }
-        $ex = $tasks[$k].Exception; $we = $null; if ($ex) { $we = $ex.InnerException }
+        $ex = $arr[$k].Exception; $we = $null; if ($ex) { $we = $ex.InnerException }
         if ($we -is [Net.WebException] -and $we.Response -and [int]$we.Response.StatusCode -eq 404) { Set-Content -Path ($p + '.none') -Value '' }
         else { $fail++ }
       }
       $wcs[$k].Dispose()
     }
-    Write-Host ('  da tai {0}/{1} o anh' -f ($j + 1), $list.Count)
+    $doneAll += $part.Count
   }
+  Write-Host ''
   return $fail
 }
 
