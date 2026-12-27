@@ -9,6 +9,7 @@ $IC  = [Globalization.CultureInfo]::InvariantCulture
 $URL = 'https://caodoanh3379-jpg.github.io/webgis-flycam/cadtiles/{0}/{1}/{2}.jpg'
 $CACHE = Join-Path $env:LOCALAPPDATA 'FlycamBT\cache'
 $RES = Join-Path $OutDir '_ketqua.txt'
+$TMP = Join-Path $OutDir '_tmp'   # ảnh làm dở để ở đây; chỉ chuyển ra khi xong hết (đóng cửa sổ giữa chừng = hủy toàn bộ)
 
 # ---------------- VN-2000 <-> WGS84 (giống hệt proj4 trên web) ----------------
 $PI = [Math]::PI
@@ -98,6 +99,9 @@ function Get-Tiles($list) {
 
 try {
   [IO.Directory]::CreateDirectory($OutDir) | Out-Null
+  if (Test-Path $TMP) { Remove-Item -Recurse -Force $TMP }
+  [IO.Directory]::CreateDirectory($TMP) | Out-Null
+  Write-Host 'Muon HUY: dong cua so nay (nut X) - se khong chen anh nao vao ban ve.'
   if (Test-Path $RES) { Remove-Item $RES }
   $eMin = [Math]::Min($E1, $E2); $eMax = [Math]::Max($E1, $E2); $nMin = [Math]::Min($N1, $N2); $nMax = [Math]::Max($N1, $N2)
   if ($nMin -lt 1000000 -or $nMin -gt 1400000 -or $eMin -lt 400000 -or $eMin -gt 800000) { throw 'Toa do khong phai VN-2000 (X ~ 590000, Y ~ 1190000). Kiem tra lai ban ve.' }
@@ -154,14 +158,17 @@ try {
       $enc = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' }
       $ep = New-Object System.Drawing.Imaging.EncoderParameters(1)
       $ep.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter([System.Drawing.Imaging.Encoder]::Quality, [long]95)
-      $bmp.Save((Join-Path $OutDir $name), $enc, $ep); $bmp.Dispose()
+      $bmp.Save((Join-Path $TMP $name), $enc, $ep); $bmp.Dispose()
       $out += ($name + ';' + (F $LL[0]) + ';' + (F $LL[1]) + ';' + (F $wid) + ';' + (F $hei) + ';' + $rot.ToString('0.0000000000', $IC))
     }
   }
   if (-not $out.Count) { throw 'Vung chon khong co anh flycam (ngoai pham vi phuong Binh Tan?).' }
+  foreach ($ln in $out) { $nm = $ln.Split(';')[0]; Move-Item -Force (Join-Path $TMP $nm) (Join-Path $OutDir $nm) }
+  Remove-Item -Recurse -Force $TMP
   Set-Content -Path $RES -Value $out -Encoding ASCII
   Write-Host ('Xong: {0} anh. Dang chen vao AutoCAD...' -f $out.Count)
 } catch {
+  if (Test-Path $TMP) { Remove-Item -Recurse -Force $TMP -ErrorAction SilentlyContinue }
   Set-Content -Path $RES -Value ('LOI;' + $_.Exception.Message) -Encoding ASCII
   Write-Host ('LOI: ' + $_.Exception.Message); Start-Sleep -Seconds 4
 }

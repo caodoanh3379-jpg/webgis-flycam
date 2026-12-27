@@ -45,6 +45,14 @@
         ((and *FC-LSP-DIR* (findfile (strcat *FC-LSP-DIR* "\\flycam_vn2000.ps1"))) (strcat *FC-LSP-DIR* "\\flycam_vn2000.ps1"))
         (t nil)))
 
+;; Huy: xoa anh lam do trong thu muc _tmp
+(defun fc:clean-tmp (dir / tmp)
+  (setq tmp (strcat dir "\\_tmp"))
+  (if (vl-file-directory-p tmp)
+    (progn (foreach f (vl-directory-files tmp "*.*" 1) (vl-file-delete (strcat tmp "\\" f)))
+           (vl-catch-all-apply 'fc:rmdir (list tmp)))))
+(defun fc:rmdir (d / fso) (setq fso (vlax-create-object "Scripting.FileSystemObject")) (vlax-invoke-method fso 'DeleteFolder d :vlax-true) (vlax-release-object fso))
+
 (defun c:FLYCAM ( / p1 p2 dir ps res cmd sh f line parts doc ms obj n lay ss err old)
   (setq p1 (getpoint "\nFLYCAM - Chon goc thu nhat vung lay anh (toa do VN-2000): "))
   (if p1 (setq p2 (getcorner p1 "\nChon goc doi dien: ")))
@@ -77,7 +85,7 @@
          (vlax-invoke-method sh 'Run cmd 1 :vlax-true)
          (vlax-release-object sh)
          (if (not (findfile res))
-           (princ "\nKhong nhan duoc ket qua tu PowerShell.")
+           (progn (fc:clean-tmp dir) (princ "\nDa HUY: khong chen anh nao vao ban ve."))
            (progn
              (setq f (open res "r") n 0)
              (setq doc (vla-get-ActiveDocument (vlax-get-acad-object))
@@ -113,5 +121,18 @@
              (vla-EndUndoMark doc)))))))
   (princ))
 
-(princ "\nDa nap FLYCAM VN-2000. Go lenh FLYCAM, roi quet 2 goc vung can lay anh.")
+;; Xoa toan bo anh flycam da chen (lop FLYCAM_VN2000) va go bo tham chieu anh
+(defun c:FLYCAMXOA ( / ss i n doc d)
+  (setq ss (ssget "_X" '((0 . "IMAGE") (8 . "FLYCAM_VN2000"))) n 0)
+  (if (not ss) (princ "\nKhong co anh flycam nao trong ban ve.")
+    (progn
+      (setq doc (vla-get-ActiveDocument (vlax-get-acad-object)))
+      (vla-StartUndoMark doc)
+      (repeat (setq i (sslength ss))
+        (setq d (vlax-ename->vla-object (ssname ss (setq i (1- i)))))
+        (vla-Delete d) (setq n (1+ n)))
+      (vla-EndUndoMark doc)
+      (princ (strcat "\nDa xoa " (itoa n) " anh flycam khoi ban ve.")))))
+
+(princ "\nDa nap FLYCAM VN-2000. Lenh: FLYCAM (lay anh) | FLYCAMXOA (xoa toan bo anh flycam). U = hoan tac ca lan chen.")
 (princ)
