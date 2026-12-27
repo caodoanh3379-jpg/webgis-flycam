@@ -135,15 +135,26 @@ try {
       } }
       $g.Dispose()
       if (-not $any) { $bmp.Dispose(); Write-Host '  (khong co anh flycam o khoi nay)'; continue }
+      $LL = P2VN $cx ($cy + $h); $LR = P2VN ($cx + $w) ($cy + $h); $UL = P2VN $cx $cy
+      $wid = [Math]::Sqrt([Math]::Pow($LR[0] - $LL[0], 2) + [Math]::Pow($LR[1] - $LL[1], 2))
+      $hei = [Math]::Sqrt([Math]::Pow($UL[0] - $LL[0], 2) + [Math]::Pow($UL[1] - $LL[1], 2))
+      $rot = [Math]::Atan2($LR[1] - $LL[1], $LR[0] - $LL[0])
+      # Web Mercator kéo giãn chiều Bắc-Nam ~0,65% so với mặt đất: nắn lại để điểm ảnh vuông đúng thực địa
+      $h2 = [int][Math]::Round($hei / ($wid / $w))
+      if ($h2 -ne $h) {
+        $b2 = New-Object System.Drawing.Bitmap($w, $h2, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
+        $g2 = [System.Drawing.Graphics]::FromImage($b2)
+        $g2.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+        $g2.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+        $ia = New-Object System.Drawing.Imaging.ImageAttributes; $ia.SetWrapMode([System.Drawing.Drawing2D.WrapMode]::TileFlipXY)
+        $g2.DrawImage($bmp, (New-Object System.Drawing.Rectangle(0, 0, $w, $h2)), 0, 0, $w, $h, [System.Drawing.GraphicsUnit]::Pixel, $ia)
+        $g2.Dispose(); $ia.Dispose(); $bmp.Dispose(); $bmp = $b2
+      }
       $name = "Flycam_VN2000_{0}_{1}.jpg" -f $stamp, $idx
       $enc = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' }
       $ep = New-Object System.Drawing.Imaging.EncoderParameters(1)
       $ep.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter([System.Drawing.Imaging.Encoder]::Quality, [long]95)
       $bmp.Save((Join-Path $OutDir $name), $enc, $ep); $bmp.Dispose()
-      $LL = P2VN $cx ($cy + $h); $LR = P2VN ($cx + $w) ($cy + $h); $UL = P2VN $cx $cy
-      $wid = [Math]::Sqrt([Math]::Pow($LR[0] - $LL[0], 2) + [Math]::Pow($LR[1] - $LL[1], 2))
-      $hei = [Math]::Sqrt([Math]::Pow($UL[0] - $LL[0], 2) + [Math]::Pow($UL[1] - $LL[1], 2))
-      $rot = [Math]::Atan2($LR[1] - $LL[1], $LR[0] - $LL[0])
       $out += ($name + ';' + (F $LL[0]) + ';' + (F $LL[1]) + ';' + (F $wid) + ';' + (F $hei) + ';' + $rot.ToString('0.0000000000', $IC))
     }
   }
