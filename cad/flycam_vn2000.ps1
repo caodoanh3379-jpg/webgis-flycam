@@ -183,7 +183,7 @@ try {
       $ia = New-Object System.Drawing.Imaging.ImageAttributes; $ia.SetWrapMode([System.Drawing.Drawing2D.WrapMode]::TileFlipXY)
       $g2.DrawImage($bmp, (New-Object System.Drawing.Rectangle(0, 0, $w2, $h2)), 0, 0, $w, $h, [System.Drawing.GraphicsUnit]::Pixel, $ia)
       $g2.Dispose(); $ia.Dispose(); $bmp.Dispose(); $bmp = $b2
-      if ($U -gt 1) { try { [FcSharp]::Unsharp($bmp, 1.1, 2) } catch { Write-Host ('  (bo qua lam net: ' + $_.Exception.Message + ')') } }
+      if ($U -gt 1) { try { [FcSharp]::Unsharp($bmp, 1.8, 2); [FcSharp]::Unsharp($bmp, 0.6, 6) } catch { Write-Host ('  (bo qua lam net: ' + $_.Exception.Message + ')') } }
       $name = "Flycam_VN2000_{0}_{1}.jpg" -f $stamp, $idx
       $enc = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' }
       $ep = New-Object System.Drawing.Imaging.EncoderParameters(1)
