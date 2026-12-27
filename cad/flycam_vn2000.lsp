@@ -45,6 +45,37 @@
         ((and *FC-LSP-DIR* (findfile (strcat *FC-LSP-DIR* "\\flycam_vn2000.ps1"))) (strcat *FC-LSP-DIR* "\\flycam_vn2000.ps1"))
         (t nil)))
 
+;; Cat da giac (Sutherland-Hodgman) theo khung chu nhat xmin ymin xmax ymax
+(defun fc:clip-edge (pts inside isect / out prev cur)
+  (setq prev (last pts) out nil)
+  (foreach cur pts
+    (cond ((apply inside (list cur))
+           (if (not (apply inside (list prev))) (setq out (cons (apply isect (list prev cur)) out)))
+           (setq out (cons cur out)))
+          ((apply inside (list prev)) (setq out (cons (apply isect (list prev cur)) out))))
+    (setq prev cur))
+  (reverse out))
+(defun fc:ix (a b x) (list x (+ (cadr a) (* (- (cadr b) (cadr a)) (/ (- x (car a)) (- (car b) (car a)))))))
+(defun fc:iy (a b y) (list (+ (car a) (* (- (car b) (car a)) (/ (- y (cadr a)) (- (cadr b) (cadr a))))) y))
+(defun fc:clip-rect (pts x0 y0 x1 y1)
+  (if pts (setq pts (fc:clip-edge pts (function (lambda (p) (>= (car p) x0))) (function (lambda (a b) (fc:ix a b x0))))))
+  (if pts (setq pts (fc:clip-edge pts (function (lambda (p) (<= (car p) x1))) (function (lambda (a b) (fc:ix a b x1))))))
+  (if pts (setq pts (fc:clip-edge pts (function (lambda (p) (>= (cadr p) y0))) (function (lambda (a b) (fc:iy a b y0))))))
+  (if pts (setq pts (fc:clip-edge pts (function (lambda (p) (<= (cadr p) y1))) (function (lambda (a b) (fc:iy a b y1))))))
+  pts)
+;; Cat anh theo dung khung da quet (anh chi hien trong khung)
+(defun fc:clip-image (obj e0 n0 w h r x0 y0 x1 y1 / c s ux uy vx vy ll lr ur ul poly arr)
+  (setq c (cos r) s (sin r) ux (* w c) uy (* w s) vx (* h (- s)) vy (* h c)
+        ll (list e0 n0) lr (list (+ e0 ux) (+ n0 uy)) ur (list (+ e0 ux vx) (+ n0 uy vy)) ul (list (+ e0 vx) (+ n0 vy)))
+  (setq poly (fc:clip-rect (list ll lr ur ul) x0 y0 x1 y1))
+  (if (>= (length poly) 3)
+    (progn
+      (setq poly (append poly (list (car poly))))
+      (setq arr (vlax-make-safearray vlax-vbDouble (cons 0 (1- (* 2 (length poly))))))
+      (vlax-safearray-fill arr (apply 'append (mapcar '(lambda (p) (list (car p) (cadr p))) poly)))
+      (vla-ClipBoundary obj (vlax-make-variant arr))
+      (vla-put-ClippingEnabled obj :vlax-true))))
+
 ;; Huy: xoa anh lam do trong thu muc _tmp
 (defun fc:clean-tmp (dir / tmp)
   (setq tmp (strcat dir "\\_tmp"))
@@ -108,6 +139,9 @@
                        (vla-put-ImageHeight obj (atof (nth 4 parts)))
                        (vla-put-Rotation obj (atof (nth 5 parts)))
                        (vla-put-Layer obj lay)
+                       (vl-catch-all-apply 'fc:clip-image
+                         (list obj (atof (nth 1 parts)) (atof (nth 2 parts)) (atof (nth 3 parts)) (atof (nth 4 parts)) (atof (nth 5 parts))
+                               (min (car p1) (car p2)) (min (cadr p1) (cadr p2)) (max (car p1) (car p2)) (max (cadr p1) (cadr p2))))
                        (ssadd (vlax-vla-object->ename obj) ss)
                        (setq n (1+ n)))))
                   (if (vl-catch-all-error-p err) (princ (strcat "\nKhong chen duoc anh " (nth 0 parts) ": " (vl-catch-all-error-message err)))))))
