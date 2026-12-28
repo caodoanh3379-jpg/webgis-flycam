@@ -78,6 +78,69 @@ public static class FcTrace {
     for (int i = 0; i < poly.Length; i += 2) { poly[i] += x0; poly[i + 1] += y0; }
     return poly;
   }
+
+  // Quét cả khung (px0,py0)-(px1,py1): tự tách mọi vùng cùng màu có mép rõ (mái, mộ, sân...), bỏ cây cỏ / bóng tối.
+  public static List<double[]> TraceAll(Bitmap bmp, int px0, int py0, int px1, int py1, double ps) {
+    List<double[]> res = new List<double[]>();
+    int x0 = Math.Max(0, Math.Min(px0, px1)), y0 = Math.Max(0, Math.Min(py0, py1)), x1 = Math.Min(bmp.Width, Math.Max(px0, px1)), y1 = Math.Min(bmp.Height, Math.Max(py0, py1));
+    int W = x1 - x0, H = y1 - y0; if (W < 10 || H < 10) return res;
+    BitmapData d = bmp.LockBits(new Rectangle(x0, y0, W, H), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+    byte[] raw = new byte[d.Stride * H]; Marshal.Copy(d.Scan0, raw, 0, raw.Length); int st = d.Stride; bmp.UnlockBits(d);
+    float[] L = new float[W * H], A = new float[W * H], B = new float[W * H];
+    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) { int i = y * st + x * 3; float b = raw[i], g = raw[i + 1], r = raw[i + 2];
+      L[y * W + x] = 0.299f * r + 0.587f * g + 0.114f * b; A[y * W + x] = r - g; B[y * W + x] = (r + g) / 2 - b; }
+    int rs = Math.Max(1, (int)Math.Round(0.12 / ps));
+    L = Box(L, W, H, rs); A = Box(A, W, H, rs); B = Box(B, W, H, rs);
+    float[] G = new float[W * H];
+    for (int y = 1; y < H - 1; y++) for (int x = 1; x < W - 1; x++) { int i = y * W + x;
+      float gx = D(L, A, B, i + 1, i - 1) + 0.5f * (D(L, A, B, i - W + 1, i - W - 1) + D(L, A, B, i + W + 1, i + W - 1));
+      float gy = D(L, A, B, i + W, i - W) + 0.5f * (D(L, A, B, i + W + 1, i - W + 1) + D(L, A, B, i + W - 1, i - W - 1));
+      G[i] = (float)Math.Sqrt(gx * gx + gy * gy); }
+    float[] gs = (float[])G.Clone(); Array.Sort(gs); float gmed = gs[gs.Length / 2];
+    float gthr = Math.Max(18, gmed * 3.0f);
+    int[] lab = new int[W * H]; int[] q = new int[W * H];
+    double minArea = 0.5 / (ps * ps), maxArea = Math.Min(3000.0 / (ps * ps), W * H * 0.6);
+    int step = Math.Max(2, (int)Math.Round(0.3 / ps)), id = 0, k = Math.Max(1, (int)Math.Round(0.2 / ps));
+    for (int sy = step / 2; sy < H; sy += step) for (int sx = step / 2; sx < W; sx += step) {
+      int s0 = sy * W + sx; if (lab[s0] != 0 || G[s0] > gthr) continue;
+      id++; double mL = L[s0], mA = A[s0], mB = B[s0], sL = 0, sA = 0, sB = 0; int qh = 0, qt = 0, area = 0;
+      int bx0 = sx, by0 = sy, bx1 = sx, by1 = sy;
+      lab[s0] = id; q[qt++] = s0;
+      while (qh < qt) {
+        int i = q[qh++]; int x = i % W, y = i / W; area++; sL += L[i]; sA += A[i]; sB += B[i];
+        if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; if (y < by0) by0 = y; if (y > by1) by1 = y;
+        if ((area & 127) == 0) { mL = 0.6 * mL + 0.4 * sL / area; mA = 0.6 * mA + 0.4 * sA / area; mB = 0.6 * mB + 0.4 * sB / area; }
+        for (int n = 0; n < 4; n++) {
+          int nx = x + (n == 0 ? 1 : n == 1 ? -1 : 0), ny = y + (n == 2 ? 1 : n == 3 ? -1 : 0);
+          if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue; int j = ny * W + nx; if (lab[j] != 0) continue;
+          double dl = L[j] - mL, da = (A[j] - mA) * 0.8, db = (B[j] - mB) * 0.8;
+          if (Math.Sqrt(dl * dl + da * da + db * db) > 30 || G[j] > gthr) continue;
+          lab[j] = id; q[qt++] = j;
+        }
+      }
+      if (area < minArea || area > maxArea) continue;
+      double aL = sL / area, aA = sA / area, aB = sB / area;
+      if (aA < -6 && aB > 0) continue;          // cây cỏ (xanh lá)
+      if (aL < 42) continue;                    // bóng đổ / tối
+      // mặt nạ riêng vùng này (theo khung bao, chừa lề)
+      int m = k + 2, wx0 = Math.Max(0, bx0 - m), wy0 = Math.Max(0, by0 - m), wx1 = Math.Min(W - 1, bx1 + m), wy1 = Math.Min(H - 1, by1 + m);
+      int w2 = wx1 - wx0 + 1, h2 = wy1 - wy0 + 1; bool[] reg = new bool[w2 * h2];
+      for (int y = wy0; y <= wy1; y++) for (int x = wx0; x <= wx1; x++) if (lab[y * W + x] == id) reg[(y - wy0) * w2 + (x - wx0)] = true;
+      reg = Erode(Dilate(reg, w2, h2, k), w2, h2, k);
+      reg = Dilate(Erode(reg, w2, h2, k), w2, h2, k);
+      FillHoles(reg, w2, h2);
+      int cnt = 0, cxs = 0, cys = 0; for (int i = 0; i < reg.Length; i++) if (reg[i]) { cnt++; cxs += i % w2; cys += i / w2; }
+      if (cnt < minArea) continue;
+      if ((double)cnt / ((bx1 - bx0 + 1) * (by1 - by0 + 1)) < 0.45 && cnt * ps * ps < 25) continue;   // mảng nhỏ méo (đất, rác) -> bỏ
+      reg = Largest(reg, w2, h2, cxs / cnt, cys / cnt); if (reg == null) continue;
+      List<double[]> ct = Contour(reg, w2, h2); if (ct == null || ct.Count < 8) continue;
+      List<double[]> sp = DP(ct, Math.Max(1.5, 0.18 / ps));
+      double[] poly = Ortho(sp, reg, w2, h2, ps); if (poly == null) continue;
+      for (int i = 0; i < poly.Length; i += 2) { poly[i] += wx0 + x0; poly[i + 1] += wy0 + y0; }
+      res.Add(poly);
+    }
+    return res;
+  }
   static float D(float[] L, float[] A, float[] B, int i, int j) { float a = L[i] - L[j], b = (A[i] - A[j]) * 0.8f, c = (B[i] - B[j]) * 0.8f; return (float)Math.Sqrt(a * a + b * b + c * c); }
   static float[] Box(float[] s, int W, int H, int r) {
     float[] t = new float[W * H], o = new float[W * H];
@@ -206,7 +269,6 @@ public static class FcTrace {
     return cl.ToArray();
   }
 }
-
 "@
 $IC  = [Globalization.CultureInfo]::InvariantCulture
 $URL = 'https://caodoanh3379-jpg.github.io/webgis-flycam/cadtiles/{0}/{1}/{2}.jpg'
@@ -269,24 +331,48 @@ function Resolve-File([string]$f, [string]$dwgDir) {
 # ---------------- FLVE: dò mép mái nhà / mộ quanh các điểm bấm, trả polyline VN-2000 ----------------
 function Do-Trace {
   $L = @(Get-Content -LiteralPath $ReqFile -Encoding Default)
-  $dwg = ''; $imgs = @{}; $pts = @(); $out = @()
+  $dwg = ''; $imgs = @{}; $pts = @(); $out = @(); $win = $null
   foreach ($ln in $L) {
     $f = $ln.Split(';')
     if ($f[0] -eq 'DIR') { $dwg = $f[1] }
     elseif ($f[0] -eq 'IMG') { $imgs[$f[1]] = $f }
     elseif ($f[0] -eq 'PT') { $pts += ,$f }
+    elseif ($f[0] -eq 'WIN') { $win = $f }
   }
   $cache = @{}; $cnt = 0
+  function Get-Bmp($key) {
+    if (-not $cache.ContainsKey($key)) {
+      $fp = Resolve-File $imgs[$key][2] $dwg
+      if (-not $fp) { Write-Host ('  khong tim thay file anh: ' + $imgs[$key][2]); $cache[$key] = $null }
+      else { $src = [System.Drawing.Image]::FromFile($fp); $bm = New-Object System.Drawing.Bitmap($src.Width, $src.Height, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
+             $gg = [System.Drawing.Graphics]::FromImage($bm); $gg.DrawImage($src, 0, 0, $src.Width, $src.Height); $gg.Dispose(); $src.Dispose(); $cache[$key] = $bm }
+    }
+    return $cache[$key]
+  }
+  if ($win) {   # quét cả khung: vẽ mọi đối tượng trong khung, trên từng ảnh flycam giao với khung
+    $wE = @([double]::Parse($win[1], $IC), [double]::Parse($win[3], $IC)); $wN = @([double]::Parse($win[2], $IC), [double]::Parse($win[4], $IC))
+    foreach ($key in $imgs.Keys) {
+      $im = $imgs[$key]; $bm = Get-Bmp $key; if (-not $bm) { continue }
+      $E0 = [double]::Parse($im[3], $IC); $N0 = [double]::Parse($im[4], $IC); $Wm = [double]::Parse($im[5], $IC); $Hm = [double]::Parse($im[6], $IC); $ro = [double]::Parse($im[7], $IC)
+      $iw = $bm.Width; $ih = $bm.Height; $cs = [Math]::Cos($ro); $sn = [Math]::Sin($ro); $xs = @(); $ys = @()
+      foreach ($ce in $wE) { foreach ($cn in $wN) { $du = ($ce - $E0) * $cs + ($cn - $N0) * $sn; $dv = -($ce - $E0) * $sn + ($cn - $N0) * $cs; $xs += $du / $Wm * $iw; $ys += $ih - $dv / $Hm * $ih } }
+      $qx0 = [int][Math]::Floor(($xs | Measure-Object -Minimum).Minimum); $qx1 = [int][Math]::Ceiling(($xs | Measure-Object -Maximum).Maximum)
+      $qy0 = [int][Math]::Floor(($ys | Measure-Object -Minimum).Minimum); $qy1 = [int][Math]::Ceiling(($ys | Measure-Object -Maximum).Maximum)
+      if ($qx1 -le 0 -or $qy1 -le 0 -or $qx0 -ge $iw -or $qy0 -ge $ih) { continue }
+      Write-Host ('Dang quet anh ' + $key + ' (' + ($qx1 - $qx0) + ' x ' + ($qy1 - $qy0) + ' diem anh)...')
+      $polys = [FcTrace]::TraceAll($bm, $qx0, $qy0, $qx1, $qy1, $Wm / $iw)
+      foreach ($poly in $polys) {
+        $s = 'PL'
+        for ($k = 0; $k -lt $poly.Length; $k += 2) { $uu = $poly[$k] / $iw * $Wm; $vv = ($ih - $poly[$k + 1]) / $ih * $Hm; $s += ';' + (F ($E0 + $uu * $cs - $vv * $sn)) + ',' + (F ($N0 + $uu * $sn + $vv * $cs)) }
+        $out += $s
+      }
+      Write-Host ('  ' + $polys.Count + ' doi tuong')
+    }
+  }
   foreach ($pt in $pts) {
     $cnt++; $im = $imgs[$pt[1]]; $E = [double]::Parse($pt[2], $IC); $N = [double]::Parse($pt[3], $IC)
     Write-Host ('Dang do diem {0}/{1}...' -f $cnt, $pts.Count)
-    if (-not $cache.ContainsKey($pt[1])) {
-      $fp = Resolve-File $im[2] $dwg
-      if (-not $fp) { Write-Host ('  khong tim thay file anh: ' + $im[2]); $cache[$pt[1]] = $null }
-      else { $src = [System.Drawing.Image]::FromFile($fp); $bm = New-Object System.Drawing.Bitmap($src.Width, $src.Height, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
-             $gg = [System.Drawing.Graphics]::FromImage($bm); $gg.DrawImage($src, 0, 0, $src.Width, $src.Height); $gg.Dispose(); $src.Dispose(); $cache[$pt[1]] = $bm }
-    }
-    $bm = $cache[$pt[1]]; if (-not $bm) { $out += ('NO;' + $pt[2] + ';' + $pt[3]); continue }
+    $bm = Get-Bmp $pt[1]; if (-not $bm) { $out += ('NO;' + $pt[2] + ';' + $pt[3]); continue }
     $E0 = [double]::Parse($im[3], $IC); $N0 = [double]::Parse($im[4], $IC); $Wm = [double]::Parse($im[5], $IC); $Hm = [double]::Parse($im[6], $IC); $ro = [double]::Parse($im[7], $IC)
     $iw = $bm.Width; $ih = $bm.Height; $cs = [Math]::Cos($ro); $sn = [Math]::Sin($ro)
     $du = ($E - $E0) * $cs + ($N - $N0) * $sn; $dv = -($E - $E0) * $sn + ($N - $N0) * $cs
@@ -301,7 +387,7 @@ function Do-Trace {
     $out += $s
   }
   foreach ($b in $cache.Values) { if ($b) { $b.Dispose() } }
-  if (-not $out.Count) { $out = @('LOI;Khong co diem nao') }
+  if (-not $out.Count) { $out = @('LOI;Khong do duoc doi tuong nao') }
   Set-Content -Path $RES -Value $out -Encoding ASCII
   Write-Host 'Xong. Dang ve vao AutoCAD...'
 }

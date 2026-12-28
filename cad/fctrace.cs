@@ -50,6 +50,69 @@ public static class FcTrace {
     for (int i = 0; i < poly.Length; i += 2) { poly[i] += x0; poly[i + 1] += y0; }
     return poly;
   }
+
+  // Quét cả khung (px0,py0)-(px1,py1): tự tách mọi vùng cùng màu có mép rõ (mái, mộ, sân...), bỏ cây cỏ / bóng tối.
+  public static List<double[]> TraceAll(Bitmap bmp, int px0, int py0, int px1, int py1, double ps) {
+    List<double[]> res = new List<double[]>();
+    int x0 = Math.Max(0, Math.Min(px0, px1)), y0 = Math.Max(0, Math.Min(py0, py1)), x1 = Math.Min(bmp.Width, Math.Max(px0, px1)), y1 = Math.Min(bmp.Height, Math.Max(py0, py1));
+    int W = x1 - x0, H = y1 - y0; if (W < 10 || H < 10) return res;
+    BitmapData d = bmp.LockBits(new Rectangle(x0, y0, W, H), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+    byte[] raw = new byte[d.Stride * H]; Marshal.Copy(d.Scan0, raw, 0, raw.Length); int st = d.Stride; bmp.UnlockBits(d);
+    float[] L = new float[W * H], A = new float[W * H], B = new float[W * H];
+    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) { int i = y * st + x * 3; float b = raw[i], g = raw[i + 1], r = raw[i + 2];
+      L[y * W + x] = 0.299f * r + 0.587f * g + 0.114f * b; A[y * W + x] = r - g; B[y * W + x] = (r + g) / 2 - b; }
+    int rs = Math.Max(1, (int)Math.Round(0.12 / ps));
+    L = Box(L, W, H, rs); A = Box(A, W, H, rs); B = Box(B, W, H, rs);
+    float[] G = new float[W * H];
+    for (int y = 1; y < H - 1; y++) for (int x = 1; x < W - 1; x++) { int i = y * W + x;
+      float gx = D(L, A, B, i + 1, i - 1) + 0.5f * (D(L, A, B, i - W + 1, i - W - 1) + D(L, A, B, i + W + 1, i + W - 1));
+      float gy = D(L, A, B, i + W, i - W) + 0.5f * (D(L, A, B, i + W + 1, i - W + 1) + D(L, A, B, i + W - 1, i - W - 1));
+      G[i] = (float)Math.Sqrt(gx * gx + gy * gy); }
+    float[] gs = (float[])G.Clone(); Array.Sort(gs); float gmed = gs[gs.Length / 2];
+    float gthr = Math.Max(18, gmed * 3.0f);
+    int[] lab = new int[W * H]; int[] q = new int[W * H];
+    double minArea = 0.5 / (ps * ps), maxArea = Math.Min(3000.0 / (ps * ps), W * H * 0.6);
+    int step = Math.Max(2, (int)Math.Round(0.3 / ps)), id = 0, k = Math.Max(1, (int)Math.Round(0.2 / ps));
+    for (int sy = step / 2; sy < H; sy += step) for (int sx = step / 2; sx < W; sx += step) {
+      int s0 = sy * W + sx; if (lab[s0] != 0 || G[s0] > gthr) continue;
+      id++; double mL = L[s0], mA = A[s0], mB = B[s0], sL = 0, sA = 0, sB = 0; int qh = 0, qt = 0, area = 0;
+      int bx0 = sx, by0 = sy, bx1 = sx, by1 = sy;
+      lab[s0] = id; q[qt++] = s0;
+      while (qh < qt) {
+        int i = q[qh++]; int x = i % W, y = i / W; area++; sL += L[i]; sA += A[i]; sB += B[i];
+        if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; if (y < by0) by0 = y; if (y > by1) by1 = y;
+        if ((area & 127) == 0) { mL = 0.6 * mL + 0.4 * sL / area; mA = 0.6 * mA + 0.4 * sA / area; mB = 0.6 * mB + 0.4 * sB / area; }
+        for (int n = 0; n < 4; n++) {
+          int nx = x + (n == 0 ? 1 : n == 1 ? -1 : 0), ny = y + (n == 2 ? 1 : n == 3 ? -1 : 0);
+          if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue; int j = ny * W + nx; if (lab[j] != 0) continue;
+          double dl = L[j] - mL, da = (A[j] - mA) * 0.8, db = (B[j] - mB) * 0.8;
+          if (Math.Sqrt(dl * dl + da * da + db * db) > 30 || G[j] > gthr) continue;
+          lab[j] = id; q[qt++] = j;
+        }
+      }
+      if (area < minArea || area > maxArea) continue;
+      double aL = sL / area, aA = sA / area, aB = sB / area;
+      if (aA < -6 && aB > 0) continue;          // cây cỏ (xanh lá)
+      if (aL < 42) continue;                    // bóng đổ / tối
+      // mặt nạ riêng vùng này (theo khung bao, chừa lề)
+      int m = k + 2, wx0 = Math.Max(0, bx0 - m), wy0 = Math.Max(0, by0 - m), wx1 = Math.Min(W - 1, bx1 + m), wy1 = Math.Min(H - 1, by1 + m);
+      int w2 = wx1 - wx0 + 1, h2 = wy1 - wy0 + 1; bool[] reg = new bool[w2 * h2];
+      for (int y = wy0; y <= wy1; y++) for (int x = wx0; x <= wx1; x++) if (lab[y * W + x] == id) reg[(y - wy0) * w2 + (x - wx0)] = true;
+      reg = Erode(Dilate(reg, w2, h2, k), w2, h2, k);
+      reg = Dilate(Erode(reg, w2, h2, k), w2, h2, k);
+      FillHoles(reg, w2, h2);
+      int cnt = 0, cxs = 0, cys = 0; for (int i = 0; i < reg.Length; i++) if (reg[i]) { cnt++; cxs += i % w2; cys += i / w2; }
+      if (cnt < minArea) continue;
+      if ((double)cnt / ((bx1 - bx0 + 1) * (by1 - by0 + 1)) < 0.45 && cnt * ps * ps < 25) continue;   // mảng nhỏ méo (đất, rác) -> bỏ
+      reg = Largest(reg, w2, h2, cxs / cnt, cys / cnt); if (reg == null) continue;
+      List<double[]> ct = Contour(reg, w2, h2); if (ct == null || ct.Count < 8) continue;
+      List<double[]> sp = DP(ct, Math.Max(1.5, 0.18 / ps));
+      double[] poly = Ortho(sp, reg, w2, h2, ps); if (poly == null) continue;
+      for (int i = 0; i < poly.Length; i += 2) { poly[i] += wx0 + x0; poly[i + 1] += wy0 + y0; }
+      res.Add(poly);
+    }
+    return res;
+  }
   static float D(float[] L, float[] A, float[] B, int i, int j) { float a = L[i] - L[j], b = (A[i] - A[j]) * 0.8f, c = (B[i] - B[j]) * 0.8f; return (float)Math.Sqrt(a * a + b * b + c * c); }
   static float[] Box(float[] s, int W, int H, int r) {
     float[] t = new float[W * H], o = new float[W * H];
