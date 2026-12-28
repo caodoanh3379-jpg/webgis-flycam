@@ -66,7 +66,17 @@ function Login-FL {
   }
   throw 'Chua dang nhap duoc tai khoan FL - khong tai anh.'
 }
-$TMP = Join-Path $OutDir '_flycam_tmp'   # ảnh làm dở để ở đây; chỉ chuyển ra khi xong hết (đóng cửa sổ giữa chừng = hủy toàn bộ)
+# AutoCAD bản cũ làm hỏng tên thư mục có dấu (vd "Ph\U+01B0\U+1EDDng B?nh T?n"): giải mã \U+XXXX, ký tự "?" dò theo thư mục thật
+function Resolve-Dir([string]$d) {
+  $d = $d.TrimEnd('\')
+  if (Test-Path -LiteralPath $d) { return $d }
+  $x = [regex]::Replace($d, '\\U\+([0-9A-Fa-f]{4})', { param($m) [string][char][Convert]::ToInt32($m.Groups[1].Value, 16) })
+  if (Test-Path -LiteralPath $x) { return $x }
+  $w = [Management.Automation.WildcardPattern]::Escape($x).Replace('`?', '?')
+  $hit = @(Get-Item -Path $w -ErrorAction SilentlyContinue | Where-Object { $_.PSIsContainer })
+  if ($hit.Count -ge 1) { return $hit[0].FullName }
+  throw ('Khong tim thay thu muc ban ve: ' + $d)
+}
 
 # ---------------- VN-2000 <-> WGS84 (giống hệt proj4 trên web) ----------------
 $PI = [Math]::PI
@@ -162,10 +172,12 @@ function Get-Tiles($list) {
 }
 
 try {
-  [IO.Directory]::CreateDirectory($OutDir) | Out-Null
+  $OutDir = Resolve-Dir $OutDir
+  $TMP = Join-Path $OutDir '_flycam_tmp'   # ảnh làm dở để ở đây; chỉ chuyển ra khi xong hết (đóng cửa sổ giữa chừng = hủy toàn bộ)
+  Write-Host ('Luu anh vao: ' + $OutDir)
   if (Test-Path $RES) { Remove-Item $RES }
   Login-FL
-  if (Test-Path $TMP) { Remove-Item -Recurse -Force $TMP }
+  if (Test-Path -LiteralPath $TMP) { Remove-Item -LiteralPath $TMP -Recurse -Force }
   [IO.Directory]::CreateDirectory($TMP) | Out-Null
   Write-Host 'Muon HUY: dong cua so nay (nut X) - se khong chen anh nao vao ban ve.'
   if (Test-Path $RES) { Remove-Item $RES }
@@ -229,12 +241,12 @@ try {
     }
   }
   if (-not $out.Count) { throw 'Vung chon khong co anh flycam (ngoai pham vi phuong Binh Tan?).' }
-  foreach ($ln in $out) { $nm = $ln.Split(';')[0]; Move-Item -Force (Join-Path $TMP $nm) (Join-Path $OutDir $nm) }
-  Remove-Item -Recurse -Force $TMP
+  foreach ($ln in $out) { $nm = $ln.Split(';')[0]; Move-Item -Force -LiteralPath (Join-Path $TMP $nm) -Destination (Join-Path $OutDir $nm) }
+  Remove-Item -LiteralPath $TMP -Recurse -Force
   Set-Content -Path $RES -Value $out -Encoding ASCII
   Write-Host ('Xong: {0} anh. Dang chen vao AutoCAD...' -f $out.Count)
 } catch {
-  if (Test-Path $TMP) { Remove-Item -Recurse -Force $TMP -ErrorAction SilentlyContinue }
+  if ($TMP -and (Test-Path -LiteralPath $TMP)) { Remove-Item -LiteralPath $TMP -Recurse -Force -ErrorAction SilentlyContinue }
   Set-Content -Path $RES -Value ('LOI;' + $_.Exception.Message) -Encoding ASCII
   Write-Host ('LOI: ' + $_.Exception.Message); Start-Sleep -Seconds 4
 }

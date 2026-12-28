@@ -119,8 +119,11 @@
                  ((= (length parts) 6)
                   (setq err (vl-catch-all-apply
                     '(lambda ()
-                       (setq obj (vla-AddRaster ms (strcat dir "\\" (nth 0 parts))
-                                   (vlax-3d-point (list (atof (nth 1 parts)) (atof (nth 2 parts)) 0.0)) 1.0 0.0))
+                       ;; duong dan day du (theo chuoi cua chinh AutoCAD); loi thi dung ten file tran (AutoCAD tu tim trong thu muc ban ve)
+                       (setq obj (vl-catch-all-apply 'vla-AddRaster (list ms (strcat dir "\\" (nth 0 parts))
+                                   (vlax-3d-point (list (atof (nth 1 parts)) (atof (nth 2 parts)) 0.0)) 1.0 0.0)))
+                       (if (vl-catch-all-error-p obj)
+                         (setq obj (vla-AddRaster ms (nth 0 parts) (vlax-3d-point (list (atof (nth 1 parts)) (atof (nth 2 parts)) 0.0)) 1.0 0.0)))
                        (vla-put-ImageWidth obj (atof (nth 3 parts)))
                        (vla-put-ImageHeight obj (atof (nth 4 parts)))
                        (vla-put-Rotation obj (atof (nth 5 parts)))
