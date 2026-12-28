@@ -79,12 +79,12 @@
          (< (min (cadr p1) (cadr p2)) 1000000) (> (max (cadr p1) (cadr p2)) 1400000))
      (princ "\nToa do khong phai VN-2000 (X ~ 590000, Y ~ 1190000). Kiem tra lai ban ve / UCS (dung UCS World)."))
     (t
-     ;; thu muc luu anh: canh file DWG (neu duong dan khong dau), neu khong thi AppData
-     (setq dir (if (and (= (getvar "DWGTITLED") 1) (fc:ascii-p (getvar "DWGPREFIX")))
-                 (strcat (getvar "DWGPREFIX") "FlycamVN2000")
-                 (strcat (getenv "LOCALAPPDATA") "\\FlycamBT\\img")))
-     (if (not (fc:mkdirs dir)) (setq dir (strcat (getenv "TEMP") "\\FlycamVN2000")))
+     ;; thu muc luu anh: luon canh file DWG (thu muc FlycamVN2000) de gui ban ve sang may khac van con anh
+     (if (= (getvar "DWGTITLED") 0)
+       (progn (alert "FL: Hay LUU ban ve (SAVE) truoc.\nAnh se duoc luu vao thu muc FlycamVN2000 canh file DWG,\nchep ca file DWG + thu muc nay sang may khac la van thay anh.") (exit)))
+     (setq dir (strcat (getvar "DWGPREFIX") "FlycamVN2000"))
      (fc:mkdirs dir)
+     (if (not (vl-file-directory-p dir)) (progn (alert (strcat "FL: Khong tao duoc thu muc:\n" dir)) (exit)))
      (setq res (strcat dir "\\_ketqua.txt"))
      (if (findfile res) (vl-file-delete res))
      (princ "\nDang tai anh flycam (cua so PowerShell se tu dong khi xong)...")
@@ -128,6 +128,8 @@
                        (vla-put-ImageHeight obj (atof (nth 4 parts)))
                        (vla-put-Rotation obj (atof (nth 5 parts)))
                        (vla-put-Layer obj lay)
+                       ;; duong dan TUONG DOI: ban ve + thu muc FlycamVN2000 chep di dau cung con anh
+                       (vl-catch-all-apply 'vla-put-ImageFile (list obj (strcat ".\\FlycamVN2000\\" (nth 0 parts))))
                        (vl-catch-all-apply 'fc:clip-image
                          (list obj (atof (nth 1 parts)) (atof (nth 2 parts)) (atof (nth 3 parts)) (atof (nth 4 parts)) (atof (nth 5 parts))
                                (min (car p1) (car p2)) (min (cadr p1) (cadr p2)) (max (car p1) (car p2)) (max (cadr p1) (cadr p2))))
