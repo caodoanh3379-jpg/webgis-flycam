@@ -32,6 +32,39 @@ $IC  = [Globalization.CultureInfo]::InvariantCulture
 $URL = 'https://caodoanh3379-jpg.github.io/webgis-flycam/cadtiles/{0}/{1}/{2}.jpg'
 $CACHE = Join-Path $env:LOCALAPPDATA 'FlycamBT\cache'
 $RES = Join-Path $OutDir '_ketqua.txt'
+$API = 'https://script.google.com/macros/s/AKfycbwwl1Icdkm50jpx8Q362H_VwTorak88InxSXBseoAQQ5nVgfvocGGO9MeITEW2ebaUx/exec'
+$ACCF = Join-Path $env:LOCALAPPDATA 'FlycamBT\acc.dat'   # tài khoản đã đăng nhập (mật khẩu mã hóa DPAPI, chỉ máy/người dùng này giải được)
+
+# ---------------- đăng nhập: chỉ tài khoản vai trò "cad" (hoặc admin) trong sheet TaiKhoan ----------------
+function Test-FLAcc([string]$accN, [string]$accK) {
+  $body = '{"act":"fl","u":' + (ConvertTo-Json $accN) + ',"p":' + (ConvertTo-Json $accK) + '}'
+  $wc = New-Object Net.WebClient; $wc.Encoding = [Text.Encoding]::UTF8; $wc.Headers['Content-Type'] = 'text/plain; charset=utf-8'
+  $txt = $wc.UploadString($API, 'POST', $body); $wc.Dispose()
+  $m = [regex]::Match($txt, '\{[^{}]*"ok"[^{}]*\}')
+  if (-not $m.Success) { throw 'May chu tra loi khong hop le' }
+  return ($m.Value | ConvertFrom-Json)
+}
+function Plain($sec) { $b = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec); try { return [Runtime.InteropServices.Marshal]::PtrToStringAuto($b) } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($b) } }
+function Login-FL {
+  $accN = $null; $accK = $null; $fresh = $false
+  if (Test-Path $ACCF) { try { $L = @(Get-Content $ACCF); $accN = $L[0]; $accK = Plain (ConvertTo-SecureString $L[1]) } catch { $accN = $null; $accK = $null } }
+  for ($t = 0; $t -lt 3; $t++) {
+    if (-not $accN -or -not $accK) {
+      Write-Host ''; Write-Host '===== DANG NHAP LENH FL (tai khoan do Ban QLDA cap) =====' -ForegroundColor Yellow
+      $accN = Read-Host 'Ten dang nhap'; $accK = Plain (Read-Host 'Mat khau' -AsSecureString); $fresh = $true
+    }
+    $r = $null
+    try { $r = Test-FLAcc $accN $accK } catch { throw ('Khong ket noi duoc may chu kiem tra tai khoan (can Internet): ' + $_.Exception.Message) }
+    if ($r.ok) {
+      if ($fresh) { [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($ACCF)) | Out-Null; Set-Content -Path $ACCF -Value @($accN, (ConvertFrom-SecureString (ConvertTo-SecureString $accK -AsPlainText -Force))) }
+      Write-Host ('Da dang nhap: ' + $r.ten) -ForegroundColor Green; return
+    }
+    Write-Host ('Khong dang nhap duoc: ' + $r.msg) -ForegroundColor Red
+    if (Test-Path $ACCF) { Remove-Item $ACCF -Force }
+    $accN = $null; $accK = $null
+  }
+  throw 'Chua dang nhap duoc tai khoan FL - khong tai anh.'
+}
 $TMP = Join-Path $OutDir '_tmp'   # ảnh làm dở để ở đây; chỉ chuyển ra khi xong hết (đóng cửa sổ giữa chừng = hủy toàn bộ)
 
 # ---------------- VN-2000 <-> WGS84 (giống hệt proj4 trên web) ----------------
@@ -129,6 +162,8 @@ function Get-Tiles($list) {
 
 try {
   [IO.Directory]::CreateDirectory($OutDir) | Out-Null
+  if (Test-Path $RES) { Remove-Item $RES }
+  Login-FL
   if (Test-Path $TMP) { Remove-Item -Recurse -Force $TMP }
   [IO.Directory]::CreateDirectory($TMP) | Out-Null
   Write-Host 'Muon HUY: dong cua so nay (nut X) - se khong chen anh nao vao ban ve.'

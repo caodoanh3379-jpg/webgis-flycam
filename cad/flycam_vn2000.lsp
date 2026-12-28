@@ -158,5 +158,12 @@
       (vla-EndUndoMark doc)
       (princ (strcat "\nDa xoa " (itoa n) " anh flycam khoi ban ve.")))))
 
-(princ "\nDa nap FLYCAM VN-2000. Lenh: FL (lay anh) | FLXOA (xoa toan bo anh flycam). U = hoan tac ca lan chen.")
+;; FLDOI: dang xuat tai khoan FL tren may nay (lan sau go FL se hoi dang nhap lai)
+(defun c:FLDOI ( / f)
+  (setq f (strcat (getenv "LOCALAPPDATA") "\\FlycamBT\\acc.dat"))
+  (if (findfile f) (progn (vl-file-delete f) (princ "\nDa dang xuat tai khoan FL tren may nay."))
+    (princ "\nMay nay chua dang nhap tai khoan FL."))
+  (princ))
+
+(princ "\nDa nap FLYCAM VN-2000. Lenh: FL (lay anh) | FLXOA (xoa anh) | FLDOI (doi tai khoan). U = hoan tac ca lan chen.")
 (princ)
