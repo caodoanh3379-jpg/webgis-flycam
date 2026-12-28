@@ -158,6 +158,81 @@
       (vla-EndUndoMark doc)
       (princ (strcat "\nDa xoa " (itoa n) " anh flycam khoi ban ve.")))))
 
+;; ===== FLVE: bam vao giua mai nha / mo tren anh flycam -> tu do mep, ve polyline VN-2000 =====
+(defun fc:img-list ( / ss i o org lst)
+  (if (setq ss (ssget "_X" '((0 . "IMAGE") (8 . "FLYCAM_VN2000"))))
+    (repeat (setq i (sslength ss))
+      (setq o (vlax-ename->vla-object (ssname ss (setq i (1- i))))
+            org (vlax-safearray->list (vlax-variant-value (vla-get-Origin o))))
+      (setq lst (cons (list (itoa i) (vla-get-ImageFile o) (car org) (cadr org) (vla-get-ImageWidth o) (vla-get-ImageHeight o) (vla-get-Rotation o)) lst))))
+  lst)
+(defun fc:img-at (p imgs / r)
+  (vl-some '(lambda (im / dx dy c s u v)
+              (setq dx (- (car p) (nth 2 im)) dy (- (cadr p) (nth 3 im)) c (cos (nth 6 im)) s (sin (nth 6 im))
+                    u (+ (* dx c) (* dy s)) v (- (* dy c) (* dx s)))
+              (if (and (>= u 0) (<= u (nth 4 im)) (>= v 0) (<= v (nth 5 im))) im))
+           imgs))
+(defun c:FLVE ( / imgs p im pts used req res f ps cmd sh line parts doc ms arr pl n lay xy)
+  (setq imgs (fc:img-list))
+  (cond
+    ((not imgs) (alert "FLVE: Ban ve chua co anh flycam. Dung lenh FL de chen anh truoc."))
+    (t
+     (princ "\nFLVE - Bam vao GIUA tung mai nha / mo tren anh (bam nhieu cai), xong nhan Enter de ve.")
+     (while (setq p (getpoint "\nBam vao giua mai nha / mo (Enter = ve): "))
+       (setq p (trans p 1 0))
+       (if (setq im (fc:img-at p imgs))
+         (progn (setq pts (cons (cons (car im) p) pts))
+                (if (not (assoc (car im) used)) (setq used (cons im used)))
+                (grdraw (polar p (* 0.25 pi) 0.4) (polar p (* 1.25 pi) 0.4) 2) (grdraw (polar p (* 0.75 pi) 0.4) (polar p (* 1.75 pi) 0.4) 2))
+         (princ "\nDiem nay nam ngoai anh flycam, bo qua.")))
+     (if (not pts) (princ "\nKhong co diem nao.")
+       (progn
+         (fc:mkdirs (strcat (getenv "LOCALAPPDATA") "\\FlycamBT\\run"))
+         (setq req (strcat (getenv "LOCALAPPDATA") "\\FlycamBT\\run\\_ve.txt")
+               res (strcat (getenv "LOCALAPPDATA") "\\FlycamBT\\run\\_ve_kq.txt"))
+         (if (findfile res) (vl-file-delete res))
+         (setq f (open req "w"))
+         (write-line (strcat "DIR;" (getvar "DWGPREFIX")) f)
+         (foreach im used (write-line (strcat "IMG;" (nth 0 im) ";" (nth 1 im) ";" (rtos (nth 2 im) 2 4) ";" (rtos (nth 3 im) 2 4) ";"
+                                              (rtos (nth 4 im) 2 4) ";" (rtos (nth 5 im) 2 4) ";" (rtos (nth 6 im) 2 10)) f))
+         (foreach q (reverse pts) (write-line (strcat "PT;" (car q) ";" (rtos (cadr q) 2 3) ";" (rtos (caddr q) 2 3)) f))
+         (close f)
+         (setq ps (strcat (getenv "TEMP") "\\flycam_vn2000.ps1"))
+         (if (findfile ps) (vl-file-delete ps))
+         (setq cmd (strcat "powershell.exe -NoProfile -ExecutionPolicy Bypass -Command \""
+                           "[Net.ServicePointManager]::SecurityProtocol=3072; $f='" ps "'; "
+                           "try { (New-Object Net.WebClient).DownloadFile('" *FC-PS-URL* "?t=' + [DateTime]::Now.Ticks, $f) } catch { Write-Host ('Khong tai duoc script: ' + $_.Exception.Message) }; "
+                           "if (-not (Test-Path $f)) { $f='" (vl-string-translate "'" "_" (if (fc:local-ps) (fc:local-ps) "")) "' }; "
+                           "if (-not $f -or -not (Test-Path $f)) { Set-Content -Path '" res "' -Value 'LOI;Khong tai duoc script (kiem tra Internet).'; Start-Sleep 5; exit }; "
+                           "& $f -Mode ve -E1 0 -N1 0 -E2 0 -N2 0 -OutDir '" (vl-string-translate "'" "_" (vl-string-right-trim "\\" (getvar "DWGPREFIX")))
+                           "' -ReqFile '" req "' -ResFile '" res "'\""))
+         (setq sh (vlax-create-object "WScript.Shell"))
+         (vlax-invoke-method sh 'Run cmd 1 :vlax-true)
+         (vlax-release-object sh)
+         (redraw)
+         (if (not (findfile res)) (alert "FLVE: Da huy.")
+           (progn
+             (setq doc (vla-get-ActiveDocument (vlax-get-acad-object)) ms (vla-get-ModelSpace doc) n 0 lay "FLYCAM_VE")
+             (if (not (tblsearch "LAYER" lay)) (vla-put-Color (vla-add (vla-get-Layers doc) lay) 2))
+             (vla-StartUndoMark doc)
+             (setq f (open res "r"))
+             (while (setq line (read-line f))
+               (setq parts (fc:split line ";"))
+               (cond
+                 ((= (car parts) "LOI") (alert (strcat "FLVE - LOI:\n" (cadr parts))))
+                 ((= (car parts) "NO") (princ (strcat "\nKhong do duoc mep tai diem " (cadr parts) ", " (caddr parts) " (mau mai khong ro / bi che).")))
+                 ((= (car parts) "PL")
+                  (setq xy (apply 'append (mapcar '(lambda (s / c) (setq c (fc:split s ",")) (list (atof (car c)) (atof (cadr c)))) (cdr parts))))
+                  (setq arr (vlax-make-safearray vlax-vbDouble (cons 0 (1- (length xy)))))
+                  (vlax-safearray-fill arr xy)
+                  (setq pl (vla-AddLightWeightPolyline ms arr))
+                  (vla-put-Closed pl :vlax-true) (vla-put-Layer pl lay)
+                  (setq n (1+ n)))))
+             (close f)
+             (vla-EndUndoMark doc)
+             (princ (strcat "\nDa ve " (itoa n) " doi tuong vao lop " lay ". Sai thi go U de bo."))))))))
+  (princ))
+
 ;; FLDOI: dang xuat tai khoan FL tren may nay (lan sau go FL se hoi dang nhap lai)
 (defun c:FLDOI ( / f)
   (setq f (strcat (getenv "LOCALAPPDATA") "\\FlycamBT\\acc.dat"))
@@ -165,5 +240,5 @@
     (princ "\nMay nay chua dang nhap tai khoan FL."))
   (princ))
 
-(princ "\nDa nap FLYCAM VN-2000. Lenh: FL (lay anh) | FLXOA (xoa anh) | FLDOI (doi tai khoan). U = hoan tac ca lan chen.")
+(princ "\nDa nap FLYCAM VN-2000. Lenh: FL (lay anh) | FLVE (ve mep nha/mo) | FLXOA (xoa anh) | FLDOI (doi tai khoan). U = hoan tac ca lan chen.")
 (princ)
