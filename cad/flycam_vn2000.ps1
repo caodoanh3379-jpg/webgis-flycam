@@ -66,7 +66,7 @@ function Login-FL {
   }
   throw 'Chua dang nhap duoc tai khoan FL - khong tai anh.'
 }
-$TMP = Join-Path $OutDir '_tmp'   # ảnh làm dở để ở đây; chỉ chuyển ra khi xong hết (đóng cửa sổ giữa chừng = hủy toàn bộ)
+$TMP = Join-Path $OutDir '_flycam_tmp'   # ảnh làm dở để ở đây; chỉ chuyển ra khi xong hết (đóng cửa sổ giữa chừng = hủy toàn bộ)
 
 # ---------------- VN-2000 <-> WGS84 (giống hệt proj4 trên web) ----------------
 $PI = [Math]::PI

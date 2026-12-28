@@ -62,7 +62,7 @@
 
 ;; Huy: xoa anh lam do trong thu muc _tmp
 ;; Huy: xoa thu muc anh lam do (_tmp) - dung FileSystemObject cho ca duong dan co dau
-(defun fc:clean-tmp (dir) (vl-catch-all-apply 'fc:rmdir (list (strcat dir "\\_tmp"))))
+(defun fc:clean-tmp (dir) (vl-catch-all-apply 'fc:rmdir (list (strcat dir "\\_flycam_tmp"))))
 (defun fc:rmdir (d / fso) (setq fso (vlax-create-object "Scripting.FileSystemObject")) (vlax-invoke-method fso 'DeleteFolder d :vlax-true) (vlax-release-object fso))
 
 (defun c:FL ( / p1 p2 dir ps res cmd sh f line parts doc ms obj n lay ss err old)
@@ -76,10 +76,10 @@
          (< (min (cadr p1) (cadr p2)) 1000000) (> (max (cadr p1) (cadr p2)) 1400000))
      (princ "\nToa do khong phai VN-2000 (X ~ 590000, Y ~ 1190000). Kiem tra lai ban ve / UCS (dung UCS World)."))
     (t
-     ;; thu muc luu anh: luon canh file DWG (thu muc FlycamVN2000) de gui ban ve sang may khac van con anh
+     ;; anh luu NGAY CANH file DWG: may khac mo ban ve, AutoCAD tu tim anh trong thu muc cua ban ve
      (if (= (getvar "DWGTITLED") 0)
-       (progn (alert "FL: Hay LUU ban ve (SAVE) truoc.\nAnh se duoc luu vao thu muc FlycamVN2000 canh file DWG,\nchep ca file DWG + thu muc nay sang may khac la van thay anh.") (exit)))
-     (setq dir (strcat (getvar "DWGPREFIX") "FlycamVN2000"))
+       (progn (alert "FL: Hay LUU ban ve (SAVE) truoc.\nAnh se duoc luu ngay canh file DWG (cung thu muc),\nchep file DWG kem cac file anh Flycam_VN2000_*.jpg sang may khac la van thay anh.") (exit)))
+     (setq dir (vl-string-right-trim "\\" (getvar "DWGPREFIX")))
      ;; file ket qua de o thu muc KHONG DAU (AppData) - AutoCAD cu doc duong dan co dau khong on dinh; thu muc anh do PowerShell tao
      (fc:mkdirs (strcat (getenv "LOCALAPPDATA") "\\FlycamBT\\run"))
      (setq res (strcat (getenv "LOCALAPPDATA") "\\FlycamBT\\run\\_ketqua.txt"))
@@ -125,8 +125,6 @@
                        (vla-put-ImageHeight obj (atof (nth 4 parts)))
                        (vla-put-Rotation obj (atof (nth 5 parts)))
                        (vla-put-Layer obj lay)
-                       ;; duong dan TUONG DOI: ban ve + thu muc FlycamVN2000 chep di dau cung con anh
-                       (vl-catch-all-apply 'vla-put-ImageFile (list obj (strcat ".\\FlycamVN2000\\" (nth 0 parts))))
                        (vl-catch-all-apply 'fc:clip-image
                          (list obj (atof (nth 1 parts)) (atof (nth 2 parts)) (atof (nth 3 parts)) (atof (nth 4 parts)) (atof (nth 5 parts))
                                (min (car p1) (car p2)) (min (cadr p1) (cadr p2)) (max (car p1) (car p2)) (max (cadr p1) (cadr p2))))
