@@ -61,11 +61,8 @@
       (vla-put-ClippingEnabled obj :vlax-true))))
 
 ;; Huy: xoa anh lam do trong thu muc _tmp
-(defun fc:clean-tmp (dir / tmp)
-  (setq tmp (strcat dir "\\_tmp"))
-  (if (vl-file-directory-p tmp)
-    (progn (foreach f (vl-directory-files tmp "*.*" 1) (vl-file-delete (strcat tmp "\\" f)))
-           (vl-catch-all-apply 'fc:rmdir (list tmp)))))
+;; Huy: xoa thu muc anh lam do (_tmp) - dung FileSystemObject cho ca duong dan co dau
+(defun fc:clean-tmp (dir) (vl-catch-all-apply 'fc:rmdir (list (strcat dir "\\_tmp"))))
 (defun fc:rmdir (d / fso) (setq fso (vlax-create-object "Scripting.FileSystemObject")) (vlax-invoke-method fso 'DeleteFolder d :vlax-true) (vlax-release-object fso))
 
 (defun c:FL ( / p1 p2 dir ps res cmd sh f line parts doc ms obj n lay ss err old)
@@ -83,9 +80,9 @@
      (if (= (getvar "DWGTITLED") 0)
        (progn (alert "FL: Hay LUU ban ve (SAVE) truoc.\nAnh se duoc luu vao thu muc FlycamVN2000 canh file DWG,\nchep ca file DWG + thu muc nay sang may khac la van thay anh.") (exit)))
      (setq dir (strcat (getvar "DWGPREFIX") "FlycamVN2000"))
-     (fc:mkdirs dir)
-     (if (not (vl-file-directory-p dir)) (progn (alert (strcat "FL: Khong tao duoc thu muc:\n" dir)) (exit)))
-     (setq res (strcat dir "\\_ketqua.txt"))
+     ;; file ket qua de o thu muc KHONG DAU (AppData) - AutoCAD cu doc duong dan co dau khong on dinh; thu muc anh do PowerShell tao
+     (fc:mkdirs (strcat (getenv "LOCALAPPDATA") "\\FlycamBT\\run"))
+     (setq res (strcat (getenv "LOCALAPPDATA") "\\FlycamBT\\run\\_ketqua.txt"))
      (if (findfile res) (vl-file-delete res))
      (princ "\nDang tai anh flycam (cua so PowerShell se tu dong khi xong)...")
      (setq ps (strcat (getenv "TEMP") "\\flycam_vn2000.ps1"))
@@ -100,7 +97,7 @@
                            "if (-not $f -or -not (Test-Path $f)) { Set-Content -Path '" res "' -Value 'LOI;Khong tai duoc script FL (kiem tra Internet) va khong co file flycam_vn2000.ps1 du phong.'; Start-Sleep 5; exit }; "
                            "& $f -E1 " (rtos (car p1) 2 3) " -N1 " (rtos (cadr p1) 2 3)
                            " -E2 " (rtos (car p2) 2 3) " -N2 " (rtos (cadr p2) 2 3)
-                           " -OutDir '" dir "'\""))
+                           " -OutDir '" (vl-string-translate "'" "_" dir) "' -ResFile '" res "'\""))
          (setq sh (vlax-create-object "WScript.Shell"))
          (vlax-invoke-method sh 'Run cmd 1 :vlax-true)
          (vlax-release-object sh)

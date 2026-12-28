@@ -1,6 +1,6 @@
 ﻿# Flycam Phường Bình Tân -> ảnh chèn AutoCAD đúng tọa độ VN-2000 (KTT 105°45', múi 3°)
 # Được gọi từ lệnh FLYCAM (flycam_vn2000.lsp). Chạy được trên mọi máy Windows 10/11 (PowerShell 5.1 có sẵn).
-param([double]$E1, [double]$N1, [double]$E2, [double]$N2, [string]$OutDir, [int]$Z = 20, [int]$U = 2)
+param([double]$E1, [double]$N1, [double]$E2, [double]$N2, [string]$OutDir, [int]$Z = 20, [int]$U = 2, [string]$ResFile = '')
 $ErrorActionPreference = 'Stop'
 try { $Host.UI.RawUI.WindowTitle = 'FL - Flycam VN-2000 - dang tai anh' } catch {}
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -32,6 +32,7 @@ $IC  = [Globalization.CultureInfo]::InvariantCulture
 $URL = 'https://caodoanh3379-jpg.github.io/webgis-flycam/cadtiles/{0}/{1}/{2}.jpg'
 $CACHE = Join-Path $env:LOCALAPPDATA 'FlycamBT\cache'
 $RES = Join-Path $OutDir '_ketqua.txt'
+if ($ResFile) { $RES = $ResFile; [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($RES)) | Out-Null }
 $API = 'https://script.google.com/macros/s/AKfycbwwl1Icdkm50jpx8Q362H_VwTorak88InxSXBseoAQQ5nVgfvocGGO9MeITEW2ebaUx/exec'
 $ACCF = Join-Path $env:LOCALAPPDATA 'FlycamBT\acc.dat'   # tài khoản đã đăng nhập (mật khẩu mã hóa DPAPI, chỉ máy/người dùng này giải được)
 
